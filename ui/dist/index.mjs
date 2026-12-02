@@ -526,16 +526,24 @@ function postHost(path, body) {
 	}, path);
 }
 /**
-* The live gateway's start identity as the backend reports it now, or null when it
-* cannot be read. `POST /api/restart` names none, so a restart reads it first and
-* waits for a different one (`awaitGatewayBackGlobal`).
+* What a restart needs from the backend first: the live gateway's start identity now
+* (`POST /api/restart` names none, so the page waits for a different one), and the
+* backend's reason not to restart yet (it is removing a worktree, which a restart
+* would cut). Either is null when the backend reports none or cannot be read.
 */
-async function gatewayStartId() {
+async function restartState() {
 	try {
-		const id = (await get("/health"))?.start_id;
-		return typeof id === "string" || typeof id === "number" ? String(id) : null;
+		const j = await get("/health");
+		const id = j?.start_id;
+		return {
+			startId: typeof id === "string" || typeof id === "number" ? String(id) : null,
+			refusal: typeof j?.restart_refusal === "string" && j.restart_refusal ? j.restart_refusal : null
+		};
 	} catch {
-		return null;
+		return {
+			startId: null,
+			refusal: null
+		};
 	}
 }
 /** The backend's restart-handshake health (`/apps/dev-fleet/api/health`), unparsed. */
@@ -3892,7 +3900,12 @@ function DevFleetPage() {
 		setGatewayError(timedOut);
 	}
 	async function requestRestart() {
-		const startId = await gatewayStartId();
+		const { startId, refusal } = await restartState();
+		if (refusal) return {
+			ok: false,
+			error: refusal,
+			startId
+		};
 		const r = await postHost(RESTART_PATH, {});
 		return {
 			ok: r?.ok === true,
