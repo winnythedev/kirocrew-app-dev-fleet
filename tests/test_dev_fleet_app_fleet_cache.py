@@ -195,6 +195,22 @@ async def test_restart_gateway_start_id_none_safe_when_probe_fails():
 
 
 @pytest.mark.asyncio
+async def test_api_health_names_a_removal_the_page_must_not_restart_through(monkeypatch):
+    """Kiro Crew's ``POST /api/restart`` takes no removal lease into account and a restart
+    cuts this backend's ``git worktree remove``, so the health the page reads before it
+    restarts names the removal while this process holds a lease, and nothing after."""
+    from backend import live_leases
+
+    monkeypatch.setattr(live_mod, "_cached_gateway_start_id", AsyncMock(return_value="7"))
+    monkeypatch.setattr(live_leases, "_LEASE_LOSS_EVENTS", {"/wt/removing": asyncio.Event()})
+    payload = json.loads((await mod.api_health(MagicMock())).text)
+    assert payload["restart_refusal"] == live_mod.RESTART_HELD_BY_REMOVAL
+    monkeypatch.setattr(live_leases, "_LEASE_LOSS_EVENTS", {})
+    payload = json.loads((await mod.api_health(MagicMock())).text)
+    assert payload["restart_refusal"] is None
+
+
+@pytest.mark.asyncio
 async def test_api_health_includes_start_id():
     """/api/health carries the current start identity for the restart handshake."""
     with patch.object(live_mod, "_gateway_start_id", new_callable=AsyncMock, return_value="98765"):

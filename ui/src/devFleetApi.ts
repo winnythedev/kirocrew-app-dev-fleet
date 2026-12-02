@@ -145,17 +145,21 @@ export function postHost<T = any>(path: typeof CUTOVER_PATH | typeof RESTART_PAT
 }
 
 /**
- * The live gateway's start identity as the backend reports it now, or null when it
- * cannot be read. `POST /api/restart` names none, so a restart reads it first and
- * waits for a different one (`awaitGatewayBackGlobal`).
+ * What a restart needs from the backend first: the live gateway's start identity now
+ * (`POST /api/restart` names none, so the page waits for a different one), and the
+ * backend's reason not to restart yet (it is removing a worktree, which a restart
+ * would cut). Either is null when the backend reports none or cannot be read.
  */
-export async function gatewayStartId(): Promise<string | null> {
+export async function restartState(): Promise<{ startId: string | null; refusal: string | null }> {
   try {
-    const j = await get<{ start_id?: unknown }>('/health')
+    const j = await get<{ start_id?: unknown; restart_refusal?: unknown }>('/health')
     const id = j?.start_id
-    return typeof id === 'string' || typeof id === 'number' ? String(id) : null
+    return {
+      startId: typeof id === 'string' || typeof id === 'number' ? String(id) : null,
+      refusal: typeof j?.restart_refusal === 'string' && j.restart_refusal ? j.restart_refusal : null,
+    }
   } catch {
-    return null
+    return { startId: null, refusal: null }
   }
 }
 
